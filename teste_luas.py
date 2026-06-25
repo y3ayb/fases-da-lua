@@ -6,7 +6,8 @@ Orientação igual à do relógio: Áries no topo, signos em sentido horário.
 O Sol fica na direção do signo do MÊS (aqui, Escorpião ~7h), então a luz
 chega INCLINADA de lá — a Terra e a Lua a encaram.
 
-Três variáveis DISCRETAS:
+Quatro variáveis DISCRETAS:
+  - mês     : 12 signos — clique num signo move o Sol pra lá;
   - ângulo  : 28 dias (define a fase; dia 0 = Lua nova, junto do Sol);
   - distância: 6 níveis (significado em aberto);
   - latitude : 5 lugares — gira a fase aparente (polos "em pé",
@@ -125,8 +126,8 @@ def paste(base, ov, x, y):
     base.paste(ov, (int(x - ov.width / 2), int(y - ov.height / 2)), ov)
 
 
-def ang_lua(day):
-    return (SUN_ANG + day * 360.0 / DAYS) % 360.0
+def ang_lua(day, month):
+    return (month * 30.0 + day * 360.0 / DAYS) % 360.0
 
 
 def phase_k(day):
@@ -144,8 +145,8 @@ def sign_angle(i):
     return (i * 30.0) % 360.0
 
 
-def moon_sign(day):
-    return ZODN[int(round(ang_lua(day) / 30.0)) % 12]
+def moon_sign(day, month):
+    return ZODN[int(round(ang_lua(day, month) / 30.0)) % 12]
 
 
 def dist_radius(lv):
@@ -157,17 +158,30 @@ def lat_box(i):
     return (PANX - 96, y, PANX + 96, y + 32)
 
 
-SUNPOS = pos(R_SUN, SUN_ANG)
-SUN_PIL = math.degrees(math.atan2(SUNPOS[1] - TCY, SUNPOS[0] - TCX))
-
-BG = None
+def sun_pos(month):
+    return pos(R_SUN, month * 30.0)
 
 
-def render_bg():
+def sun_pil(month):
+    sx, sy = sun_pos(month)
+    return math.degrees(math.atan2(sy - TCY, sx - TCX))
+
+
+BG_CACHE = {}
+
+
+def get_bg(month):
+    if month not in BG_CACHE:
+        BG_CACHE[month] = render_bg(month)
+    return BG_CACHE[month]
+
+
+def render_bg(month):
     im = Image.new("RGB", (W, H), SKY)
     d = ImageDraw.Draw(im)
 
-    sx, sy = SUNPOS
+    sx, sy = sun_pos(month)
+    spil = sun_pil(month)
     for rr, al in [(150, 22), (112, 32), (80, 46), (54, 66)]:
         paste(im, glow(rr, SUN, rr * 0.5, al), sx, sy)
     ux, uy = TCX - sx, TCY - sy
@@ -180,13 +194,13 @@ def render_bg():
         x2, y2 = sx + ux * 150 + ofx, sy + uy * 150 + ofy
         d.line([x1, y1, x2, y2], fill=(96, 76, 48), width=1)
     text_center(d, sx + ux * 8, sy + uy * 8 - 64, "Sol", fnt(13), TXT2)
-    text_center(d, sx + ux * 8, sy + uy * 8 - 46, "(em Escorpião)", fnt(10), TXT2)
+    text_center(d, sx + ux * 8, sy + uy * 8 - 46, "(em %s)" % ZODN[month], fnt(10), TXT2)
 
     for lv in range(DISTS):
         rr = dist_radius(lv)
         d.ellipse([TCX - rr, TCY - rr, TCX + rr, TCY + rr], outline=MARK)
     for dd in range(DAYS):
-        a = math.radians(ang_lua(dd))
+        a = math.radians(ang_lua(dd, month))
         wk = dd % 7 == 0
         r1, r2 = RMAX + 5, RMAX + (16 if wk else 9)
         d.line([TCX + r1 * math.sin(a), TCY - r1 * math.cos(a),
@@ -195,32 +209,30 @@ def render_bg():
 
     for i in range(12):
         x, y = pos(R_SIGNS, sign_angle(i))
-        on = i == MONTH
+        on = i == month
         d.ellipse([x - 15, y - 15, x + 15, y + 15], fill=(20, 22, 40))
         if on:
             d.ellipse([x - 15, y - 15, x + 15, y + 15], outline=SUN)
         text_center(d, x, y, ZODG[i], fnt(20 if on else 16), SUN if on else (162, 168, 208))
 
     paste(im, glow(38, EARTH, 18, 70), TCX, TCY)
-    draw_lit(d, TCX, TCY, 34, SUN_PIL, EARTH, EARTH_NIGHT, EARTH_EDGE)
+    draw_lit(d, TCX, TCY, 34, spil, EARTH, EARTH_NIGHT, EARTH_EDGE)
     text_center(d, TCX, TCY + 50, "Terra", fnt(13), TXT2)
     return im
 
 
-def render_scene(day, dist, lat):
-    global BG
-    if BG is None:
-        BG = render_bg()
-    im = BG.copy()
+def render_scene(day, dist, lat, month):
+    im = get_bg(month).copy()
     d = ImageDraw.Draw(im)
+    spil = sun_pil(month)
 
     text_center(d, W // 2, 26, "As fases da Lua — e de onde você as vê", fnt(17), TXT)
     text_center(d, W // 2, 50, "lá em cima o sistema é o mesmo; muda só a sua latitude",
                 fnt(12), TXT2)
 
-    mx, my = pos(dist_radius(dist), ang_lua(day))
+    mx, my = pos(dist_radius(dist), ang_lua(day, month))
     d.line([TCX, TCY, mx, my], fill=(120, 126, 170), width=1)
-    draw_lit(d, mx, my, 13, SUN_PIL, LIT, DARK, EDGE)
+    draw_lit(d, mx, my, 13, spil, LIT, DARK, EDGE)
 
     di = day % DAYS
     k = phase_k(day)
@@ -239,15 +251,18 @@ def render_scene(day, dist, lat):
                     outline=(SUN if on else BTN_EDGE))
         text_center(d, PANX, (y0 + y1) // 2, nome, fnt(12), SUN if on else TXT2)
 
-    text_center(d, TCX, H - 64, "Mês de %s · a Lua está em %s"
-                % (ZODN[MONTH], moon_sign(day)), fnt(15), TXT)
-    text_center(d, TCX, H - 40, "Dia %d · %s · semana %d   ·   distância %d de %d"
+    text_center(d, TCX, H - 70, "Mês de %s · a Lua está em %s"
+                % (ZODN[month], moon_sign(day, month)), fnt(15), TXT)
+    text_center(d, TCX, H - 46, "Dia %d · %s · semana %d   ·   distância %d de %d"
                 % (di, NAMES[di % 7], di // 7 + 1, dist + 1, DISTS), fnt(13), TXT2)
+    text_center(d, TCX, H - 23,
+                "arraste a Lua  ·  clique num signo para mover o Sol  ·  escolha a latitude →",
+                fnt(11), (120, 126, 160))
     return im
 
 
 def run_preview(out="/tmp/preview_luas.png"):
-    render_scene(4, 3, 2).save(out)
+    render_scene(4, 3, 2, MONTH).save(out)
     print("preview salvo em", out)
 
 
@@ -261,29 +276,36 @@ def run_gui():
     canvas = tk.Canvas(root, width=W, height=H, bg="#0c0d16", highlightthickness=0)
     canvas.pack()
 
-    st = {"day": 0, "dist": 3, "lat": 2, "img": None}
+    st = {"day": 0, "dist": 3, "lat": 2, "month": MONTH, "img": None}
     item = canvas.create_image(0, 0, anchor="nw")
 
     def show():
-        st["img"] = ImageTk.PhotoImage(render_scene(st["day"], st["dist"], st["lat"]))
+        st["img"] = ImageTk.PhotoImage(
+            render_scene(st["day"], st["dist"], st["lat"], st["month"]))
         canvas.itemconfig(item, image=st["img"])
 
     def on_press(e):
-        for i in range(len(LATS)):
+        for i in range(len(LATS)):                      # latitude
             x0, y0, x1, y1 = lat_box(i)
             if x0 <= e.x <= x1 and y0 <= e.y <= y1:
                 st["lat"] = i
                 show()
                 return
+        dx, dy = e.x - TCX, e.y - TCY
+        if abs(math.hypot(dx, dy) - R_SIGNS) < 26:      # clique num signo -> move o Sol (mês)
+            ang = math.degrees(math.atan2(dx, -dy)) % 360.0
+            st["month"] = int(round(ang / 30.0)) % 12
+            show()
+            return
         on_drag(e)
 
     def on_drag(e):
         dx, dy = e.x - TCX, e.y - TCY
         r = math.hypot(dx, dy)
-        if r < 8:
+        if r < 8 or r > RMAX + 22:                      # fora da órbita da Lua -> ignora
             return
         ang = math.degrees(math.atan2(dx, -dy)) % 360.0
-        st["day"] = int(round((ang - SUN_ANG) / (360.0 / DAYS))) % DAYS
+        st["day"] = int(round((ang - st["month"] * 30.0) / (360.0 / DAYS))) % DAYS
         st["dist"] = max(0, min(DISTS - 1,
                                 int(round((r - RMIN) / (RMAX - RMIN) * (DISTS - 1)))))
         show()
