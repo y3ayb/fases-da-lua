@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.pyo
+preview_*.png
+/tmp/
+.DS_Store
+.vscode/
+.idea/
